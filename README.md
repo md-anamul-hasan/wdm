@@ -45,7 +45,7 @@ wdm-desktop.exe /d <url> [/p <folder>] [/f <filename>] [/sha256 <hex>] [/n] [/a]
 
 Prerequisites:
 - [Rust](https://rustup.rs/) (1.80+)
-- [Node.js](https://nodejs.org/) (20+)
+- [Node.js](https://nodejs.org/) (22; the version CI and releases use)
 
 ```powershell
 # Build workspace binaries (Debug or Release)
