@@ -3,9 +3,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
   "version": 1,
-  "serialNumber": "urn:uuid:22ec4b3d-e9c9-440f-a889-056c3d468ee0",
+  "serialNumber": "urn:uuid:f6518f76-62e4-484d-bba0-99a91cf77e14",
   "metadata": {
-    "timestamp": "2026-11-19T11:31:22.426Z",
+    "timestamp": "2026-12-18T07:30:35.891Z",
     "tools": {
       "components": [
         {
@@ -98,9 +98,9 @@
     "component": {
       "type": "application",
       "name": "wdm-ui",
-      "version": "2.6.1",
-      "bom-ref": "wdm-ui@2.6.1",
-      "purl": "pkg:npm/wdm-ui@2.6.1",
+      "version": "2.6.2",
+      "bom-ref": "wdm-ui@2.6.2",
+      "purl": "pkg:npm/wdm-ui@2.6.2",
       "properties": [
         {
           "name": "cdx:npm:package:private",
@@ -119,7 +119,7 @@
       "name": "api",
       "group": "@tauri-apps",
       "version": "2.12.4",
-      "bom-ref": "wdm-ui@2.6.1|@tauri-apps/api@2.12.4",
+      "bom-ref": "wdm-ui@2.6.2|@tauri-apps/api@2.12.4",
       "description": "Tauri API definitions",
       "licenses": [
         {
@@ -146,7 +146,13 @@
         {
           "url": "https://registry.npmjs.org/@tauri-apps/api/-/api-2.12.4.tgz",
           "type": "distribution",
-          "comment": "as detected from npm-ls property \"resolved\""
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a5599f8acfb8cd3f07d10869df13d9c7d26eee4a73bc0eabaff3d224fcaec1fbee71343cb15b7ad4d614f4a3242bbd3750595869d1668ca0381e1c9b3ad37482"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
         }
       ],
       "properties": [
@@ -161,7 +167,7 @@
       "name": "plugin-dialog",
       "group": "@tauri-apps",
       "version": "2.8.4",
-      "bom-ref": "wdm-ui@2.6.1|@tauri-apps/plugin-dialog@2.8.4",
+      "bom-ref": "wdm-ui@2.6.2|@tauri-apps/plugin-dialog@2.8.4",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -187,7 +193,13 @@
         {
           "url": "https://registry.npmjs.org/@tauri-apps/plugin-dialog/-/plugin-dialog-2.8.4.tgz",
           "type": "distribution",
-          "comment": "as detected from npm-ls property \"resolved\""
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "fba64e8977a739ac57c1bf2a09b04f753da35f67053da5551c622c92ba6624ba665a3faa2914c3e97ff3f71ee14dd4909fb35e75ca170a45867a3e1aedd0b897"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
         }
       ],
       "properties": [
@@ -202,7 +214,7 @@
       "name": "plugin-shell",
       "group": "@tauri-apps",
       "version": "2.6.0",
-      "bom-ref": "wdm-ui@2.6.1|@tauri-apps/plugin-shell@2.6.0",
+      "bom-ref": "wdm-ui@2.6.2|@tauri-apps/plugin-shell@2.6.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -228,7 +240,13 @@
         {
           "url": "https://registry.npmjs.org/@tauri-apps/plugin-shell/-/plugin-shell-2.6.0.tgz",
           "type": "distribution",
-          "comment": "as detected from npm-ls property \"resolved\""
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "cfd2d9192afc8df0f4156589f82743f7d8b6150726276e9e6cd26560976b94574c2dc820512dbd058adf4b88499573b550023a03aaf4f38bc95001b9ef7e18eb"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
         }
       ],
       "properties": [
@@ -242,7 +260,7 @@
       "type": "library",
       "name": "lucide-react",
       "version": "0.475.0",
-      "bom-ref": "wdm-ui@2.6.1|lucide-react@0.475.0",
+      "bom-ref": "wdm-ui@2.6.2|lucide-react@0.475.0",
       "author": "Eric Fennis",
       "description": "A Lucide icon library package for React applications",
       "licenses": [
@@ -272,7 +290,13 @@
         {
           "url": "https://registry.npmjs.org/lucide-react/-/lucide-react-0.475.0.tgz",
           "type": "distribution",
-          "comment": "as detected from npm-ls property \"resolved\""
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "349cef56ed47c0555e67e1b0ab6ab4d0aca0335681872fd9ae163d16c02026da41f84e11eeec5193d33688abc76bafef371672748079f61b616b8736befc2f56"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
         }
       ],
       "properties": [
@@ -286,7 +310,7 @@
       "type": "library",
       "name": "react-dom",
       "version": "19.3.1",
-      "bom-ref": "wdm-ui@2.6.1|react-dom@19.3.1",
+      "bom-ref": "wdm-ui@2.6.2|react-dom@19.3.1",
       "description": "React package for working with the DOM.",
       "licenses": [
         {
@@ -315,7 +339,13 @@
         {
           "url": "https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz",
           "type": "distribution",
-          "comment": "as detected from npm-ls property \"resolved\""
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "6346c0473e77961102d4d302012b34fe3f9f681ff3aaddd1f21a6f8357bcfbad59549e142f451d0b87016d77d931c22e86b7e07882d32def9978109abd03ed29"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
         }
       ],
       "properties": [
@@ -329,7 +359,7 @@
       "type": "library",
       "name": "react",
       "version": "19.3.1",
-      "bom-ref": "wdm-ui@2.6.1|react@19.3.1",
+      "bom-ref": "wdm-ui@2.6.2|react@19.3.1",
       "description": "React is a JavaScript library for building user interfaces.",
       "licenses": [
         {
@@ -358,7 +388,13 @@
         {
           "url": "https://registry.npmjs.org/react/-/react-19.3.1.tgz",
           "type": "distribution",
-          "comment": "as detected from npm-ls property \"resolved\""
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "40d85676dee7ae05565901b9f10b86b004778efdc76dee266f8bf3ef0d9cb271dabdc89926075ad423cd6a5745e9e571bfdd2e7778d45e92a51cbebd80edfccb"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
         }
       ],
       "properties": [
@@ -376,7 +412,7 @@
       "type": "library",
       "name": "scheduler",
       "version": "0.28.0",
-      "bom-ref": "wdm-ui@2.6.1|scheduler@0.28.0",
+      "bom-ref": "wdm-ui@2.6.2|scheduler@0.28.0",
       "description": "Cooperative scheduler for the browser environment.",
       "licenses": [
         {
@@ -405,7 +441,13 @@
         {
           "url": "https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz",
           "type": "distribution",
-          "comment": "as detected from npm-ls property \"resolved\""
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "8eea2b7c2988908c3cb53fa9e415d29ba3c98d017fc9c11898acb3511088b7f45a64884bf8fba56d0f58bb6cf51dd3890dda834e5c40d7ec4a0661d726c73303"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
         }
       ],
       "properties": [
@@ -418,49 +460,49 @@
   ],
   "dependencies": [
     {
-      "ref": "wdm-ui@2.6.1",
+      "ref": "wdm-ui@2.6.2",
       "dependsOn": [
-        "wdm-ui@2.6.1|@tauri-apps/api@2.12.4",
-        "wdm-ui@2.6.1|@tauri-apps/plugin-dialog@2.8.4",
-        "wdm-ui@2.6.1|@tauri-apps/plugin-shell@2.6.0",
-        "wdm-ui@2.6.1|lucide-react@0.475.0",
-        "wdm-ui@2.6.1|react-dom@19.3.1",
-        "wdm-ui@2.6.1|react@19.3.1"
+        "wdm-ui@2.6.2|@tauri-apps/api@2.12.4",
+        "wdm-ui@2.6.2|@tauri-apps/plugin-dialog@2.8.4",
+        "wdm-ui@2.6.2|@tauri-apps/plugin-shell@2.6.0",
+        "wdm-ui@2.6.2|lucide-react@0.475.0",
+        "wdm-ui@2.6.2|react-dom@19.3.1",
+        "wdm-ui@2.6.2|react@19.3.1"
       ]
     },
     {
-      "ref": "wdm-ui@2.6.1|@tauri-apps/api@2.12.4"
+      "ref": "wdm-ui@2.6.2|@tauri-apps/api@2.12.4"
     },
     {
-      "ref": "wdm-ui@2.6.1|@tauri-apps/plugin-dialog@2.8.4",
+      "ref": "wdm-ui@2.6.2|@tauri-apps/plugin-dialog@2.8.4",
       "dependsOn": [
-        "wdm-ui@2.6.1|@tauri-apps/api@2.12.4"
+        "wdm-ui@2.6.2|@tauri-apps/api@2.12.4"
       ]
     },
     {
-      "ref": "wdm-ui@2.6.1|@tauri-apps/plugin-shell@2.6.0",
+      "ref": "wdm-ui@2.6.2|@tauri-apps/plugin-shell@2.6.0",
       "dependsOn": [
-        "wdm-ui@2.6.1|@tauri-apps/api@2.12.4"
+        "wdm-ui@2.6.2|@tauri-apps/api@2.12.4"
       ]
     },
     {
-      "ref": "wdm-ui@2.6.1|lucide-react@0.475.0",
+      "ref": "wdm-ui@2.6.2|lucide-react@0.475.0",
       "dependsOn": [
-        "wdm-ui@2.6.1|react@19.3.1"
+        "wdm-ui@2.6.2|react@19.3.1"
       ]
     },
     {
-      "ref": "wdm-ui@2.6.1|react-dom@19.3.1",
+      "ref": "wdm-ui@2.6.2|react-dom@19.3.1",
       "dependsOn": [
-        "wdm-ui@2.6.1|react@19.3.1",
-        "wdm-ui@2.6.1|scheduler@0.28.0"
+        "wdm-ui@2.6.2|react@19.3.1",
+        "wdm-ui@2.6.2|scheduler@0.28.0"
       ]
     },
     {
-      "ref": "wdm-ui@2.6.1|react@19.3.1"
+      "ref": "wdm-ui@2.6.2|react@19.3.1"
     },
     {
-      "ref": "wdm-ui@2.6.1|scheduler@0.28.0"
+      "ref": "wdm-ui@2.6.2|scheduler@0.28.0"
     }
   ]
 }
