@@ -52,7 +52,13 @@ cd src-ui && npm run build
 
 # Run browser extension tests
 node --test "tests/extension/*.test.mjs"
+
+# Dependency advisories (must report no vulnerabilities)
+cargo audit
+cd src-ui && npm audit
 ```
+
+Releases need `docs/release-notes-<version>.md` before the tag is pushed (see `CONTRIBUTING.md`, "Releasing").
 
 All tests must pass before a change is considered done. Report the real pass/fail counts.
 

@@ -86,7 +86,7 @@ Certify all three: no sale to third parties, no use unrelated to the single purp
 The dashboard limits "Additional instructions" to **500 characters** (the username and password fields stay empty: no login is needed). Paste exactly this (466 characters):
 
 ```
-Needs the free Windows app WDM 1.0.2+ (2.5.5 recommended): github.com/md-anamul-hasan/wdm/releases/latest (WDM-Setup; keep "Enable browser integration" ticked). Then install the extension, right-click any file link > "Download with WDM": WDM opens and downloads it. Or paste a URL in the toolbar popup > "Send to WDM". Optional: popup > "Allow access" enables large-download takeover and Takeover rules. Without WDM the popup says it cannot connect. No login needed.
+Needs the free Windows app WDM 1.0.2+ (2.6.2 recommended): github.com/md-anamul-hasan/wdm/releases/latest (WDM-Setup; keep "Enable browser integration" ticked). Then install the extension, right-click any file link > "Download with WDM": WDM opens and downloads it. Or paste a URL in the toolbar popup > "Send to WDM". Optional: popup > "Allow access" enables large-download takeover and Takeover rules. Without WDM the popup says it cannot connect. No login needed.
 ```
 
 Longer reviewer notes (not for the dashboard): the app installs the native messaging host `com.wdm.download`; without it the extension reports "WDM not found" and never touches the browser's own downloads. With "all sites" access on, a large or archive download is paused, offered to WDM, and cancelled in the browser only after WDM confirms.
@@ -113,3 +113,4 @@ Bump `version` in `extension/manifest.json` (must be higher than the published o
 | 2.0.3 | Version aligned with WDM 2.0.3. No code, permission or listing change from 2.0.1. | Package |
 | 2.5.0 | Version aligned with WDM 2.5.0 (native Rust + Tauri app). No code, permission or listing change from 2.0.1; description and screenshots show the new window. | Package; screenshots |
 | 2.5.5 | Version aligned with WDM 2.5.5. No code, permission or listing change from 2.5.0. | Package |
+| 2.6.2 | Version aligned with WDM 2.6.2 (the popup stylesheet follows the app's new look since 2.6.0; no script or permission change from 2.5.5). Screenshots show the new look. | Package; screenshots |

@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- Dependencies: `serde` 1.0.230 and `pin-project-lite` 0.2.19 replace yanked releases; `cargo audit` is clean.
+- CI and release workflows use `actions/setup-node@v7` (Node 24 runtime).
+
+### Docs
+- `CONTRIBUTING.md` documents the release steps, including the required `docs/release-notes-X.Y.Z.md`, and the advisory checks.
+
 ## [2.6.2] - 2026-12-18
 
 ### Security
