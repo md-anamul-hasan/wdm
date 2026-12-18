@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.6.2] - 2026-12-18
+
+### Security
+- Updated `serde_json` (1.0.157), `url` (2.5.9) and `cookie` (0.18.4) to patched releases (RUSTSEC-2026-0649, -0650, -0659, -0592, -0594).
+- Updated the UI build tool Vite to 6.4.6 (dev-server advisory GHSA-p4f5-76q4-ffq7; the shipped app is unaffected).
+
 ## [2.6.1] - 2026-11-19
 
 ### Changed
