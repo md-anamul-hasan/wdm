@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [2.6.3] - Unreleased
+
+### Fixed
+- **"Also delete the downloaded file" could delete an older file of the same name.** A row pointed at `folder\name` before the download had reserved a free name such as `name (1).ext`, so removing a running, queued or failed download deleted the file that was already there and left the partial files behind. The row now gets the real path as soon as it is reserved, only a finished download deletes the file at that path, and an unfinished one deletes only partial files that its own checkpoint proves to be its own, once nothing writes to them any more.
+- YouTube videos download from the window and the browser too, through the bundled `yt-dlp`; before, only `wdm.exe` could. Pausing stops `yt-dlp` and `ffmpeg` with it.
+- The site grabber stops reading a page at 8 MB and after 20 seconds instead of loading all of it first.
+- Exit waits up to 3 seconds for running downloads to save their progress.
+
+### Security
+- The pipe between the browser host and the app can be opened by the current Windows user only, WDM refuses a pipe name that already exists, and the host sends nothing to a pipe that another user owns. `SECURITY.md` claimed this before the native version did it.
+- The unused Tauri shell plugin is gone.
+
+### Build
+- All actions are pinned to commits; publishing runs in its own job, the only one with write access. The release job checks the version and the release notes first and adds an SBOM.
+- Dependabot watches Cargo and npm instead of NuGet folders that no longer exist; SignPath signs the current program names.
+- `node_modules` is no longer in the repository.
+
 ### Changed
 - Dependencies: `serde` 1.0.230 and `pin-project-lite` 0.2.19 replace yanked releases; `cargo audit` is clean.
 - CI and release workflows use `actions/setup-node@v7` (Node 24 runtime).

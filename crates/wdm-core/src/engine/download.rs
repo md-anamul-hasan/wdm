@@ -25,6 +25,7 @@ use crate::{Error, Result};
 
 type ProgressCallback = Arc<dyn Fn(DownloadProgress) + Send + Sync>;
 type StatusCallback = Arc<dyn Fn(DownloadStatus) + Send + Sync>;
+type TargetCallback = Arc<dyn Fn(DownloadMetadata) + Send + Sync>;
 
 struct Speed {
     bytes_per_second: f64,
@@ -55,6 +56,7 @@ pub struct DownloadEngine {
 
     on_progress: Mutex<Option<ProgressCallback>>,
     on_status: Mutex<Option<StatusCallback>>,
+    on_target: Mutex<Option<TargetCallback>>,
 }
 
 impl DownloadEngine {
@@ -89,6 +91,7 @@ impl DownloadEngine {
             retry_backoff_millis: AtomicU64::new(1000),
             on_progress: Mutex::new(None),
             on_status: Mutex::new(None),
+            on_target: Mutex::new(None),
         }))
     }
 
@@ -98,6 +101,11 @@ impl DownloadEngine {
 
     pub fn set_on_status(&self, f: impl Fn(DownloadStatus) + Send + Sync + 'static) {
         *self.on_status.lock().unwrap() = Some(Arc::new(f));
+    }
+
+    /// Called once per start, when the final name is known and reserved on disk: it can differ from the requested one.
+    pub fn set_on_target(&self, f: impl Fn(DownloadMetadata) + Send + Sync + 'static) {
+        *self.on_target.lock().unwrap() = Some(Arc::new(f));
     }
 
     /// When false, idle connections never split an active segment (static segmentation only).
@@ -162,7 +170,7 @@ impl DownloadEngine {
 
         if is_media_platform_url(url) {
             return Err(Error::InvalidArgument(
-                "Video platform downloads are not supported by the Rust engine yet.".into(),
+                "This is not the address of a single YouTube video. Open the video and use its own address.".into(),
             ));
         }
 
@@ -246,6 +254,10 @@ impl DownloadEngine {
 
         // Persist right away so the file reserved by the probe is always tied to this URL
         self.save_checkpoint().await?;
+        let on_target = self.on_target.lock().unwrap().clone();
+        if let (Some(f), Some(m)) = (on_target, self.metadata()) {
+            f(m);
+        }
 
         self.total_downloaded
             .store(self.segmenter.downloaded_bytes(), Ordering::SeqCst);

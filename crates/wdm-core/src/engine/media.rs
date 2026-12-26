@@ -143,8 +143,12 @@ impl MediaResolver {
             video_url,
         ]);
 
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW); // the desktop app has no console to share
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
+
+        cmd.kill_on_drop(true);
 
         let mut child = cmd.spawn().map_err(Error::Io)?;
         let stdout = child
@@ -203,9 +207,10 @@ impl MediaResolver {
                                 let speed_bytes = parse_speed_bps(speed_str);
                                 let eta_dur = parse_eta_duration(eta_str);
 
+                                let total = caps.get(2).map_or(0.0, |m| parse_speed_bps(m.as_str()));
                                 let prog = DownloadProgress {
-                                    total_bytes: -1,
-                                    downloaded_bytes: (pct * 1000.0) as i64,
+                                    total_bytes: if total > 0.0 { total as i64 } else { -1 },
+                                    downloaded_bytes: (total * pct / 100.0) as i64,
                                     speed_bytes_per_second: speed_bytes,
                                     estimated_seconds_remaining: eta_dur.map(|d| d.as_secs_f64()),
                                     status: DownloadStatus::Downloading,
@@ -233,7 +238,7 @@ impl MediaResolver {
                     }
                 }
                 _ = cancel_rx.changed() => {
-                    let _ = child.kill().await;
+                    kill_tree(&mut child).await;
                     on_status_changed(DownloadStatus::Paused);
                     return Err(Error::Canceled);
                 }
@@ -251,6 +256,7 @@ impl MediaResolver {
         }
 
         if let Some(fp) = final_path {
+            meta.total_bytes = std::fs::metadata(&fp).map_or(-1, |m| m.len() as i64);
             meta.target_file_path = fp;
         }
         meta.status = DownloadStatus::Completed;
@@ -259,6 +265,24 @@ impl MediaResolver {
 
         Ok(())
     }
+}
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// yt-dlp.exe runs the real program as a child of its own, and that one starts ffmpeg: stop them all.
+async fn kill_tree(child: &mut tokio::process::Child) {
+    #[cfg(windows)]
+    if let Some(pid) = child.id() {
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await;
+    }
+    let _ = child.kill().await;
 }
 
 fn parse_speed_bps(s: &str) -> f64 {
