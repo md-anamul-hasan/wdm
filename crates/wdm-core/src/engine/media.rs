@@ -1,4 +1,5 @@
 use regex::Regex;
+use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -7,7 +8,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
-use crate::engine::prober::sanitize_file_name;
+use crate::engine::prober::{numbered, sanitize_file_name};
 use crate::error::{Error, Result};
 use crate::models::{DownloadMetadata, DownloadProgress, DownloadStatus};
 
@@ -44,6 +45,14 @@ impl MediaResolver {
             return false;
         }
         youtube_regex().is_match(trimmed)
+    }
+
+    /// yt-dlp writes into a folder of its own, so it can never take an existing file of the same
+    /// name for this video. The finished file then moves to a free name in the folder above.
+    /// The folder is the same for the same address, so a paused download carries on.
+    pub fn staging_dir(target_dir: &Path, video_url: &str) -> PathBuf {
+        let digest = hex::encode(Sha256::digest(video_url.trim().as_bytes()));
+        target_dir.join(format!(".wdm-video-{}", &digest[..12]))
     }
 
     pub fn find_resolver_executable() -> Option<PathBuf> {
@@ -109,7 +118,10 @@ impl MediaResolver {
             }
         };
 
-        let _ = tokio::fs::create_dir_all(&target_dir).await;
+        let staging = Self::staging_dir(&target_dir, video_url);
+        tokio::fs::create_dir_all(&staging)
+            .await
+            .map_err(Error::Io)?;
 
         let has_ffmpeg = Self::find_on_path_or_beside("ffmpeg.exe", Some(&resolver)).is_some();
         let mut cmd = Command::new(&resolver);
@@ -120,7 +132,7 @@ impl MediaResolver {
             cmd.args(["-f", "b[ext=mp4]/b"]);
         }
 
-        let out_template = target_dir
+        let out_template = staging
             .join("%(title)s.%(ext)s")
             .to_string_lossy()
             .into_owned();
@@ -256,14 +268,66 @@ impl MediaResolver {
         }
 
         if let Some(fp) = final_path {
-            meta.total_bytes = std::fs::metadata(&fp).map_or(-1, |m| m.len() as i64);
-            meta.target_file_path = fp;
+            let downloaded = PathBuf::from(&fp);
+            let saved = move_to_free_name(&downloaded, &target_dir).unwrap_or(downloaded);
+            meta.total_bytes = std::fs::metadata(&saved).map_or(-1, |m| m.len() as i64);
+            if let Some(name) = saved.file_name() {
+                meta.file_name = name.to_string_lossy().into_owned();
+            }
+            meta.target_file_path = saved.to_string_lossy().into_owned();
+            let _ = std::fs::remove_dir(&staging); // only goes when empty
+        } else {
+            // Nothing reported: point at our own folder, never at a file this download may not own
+            meta.target_file_path = staging.to_string_lossy().into_owned();
         }
         meta.status = DownloadStatus::Completed;
         on_status_changed(DownloadStatus::Completed);
         on_metadata_loaded(meta);
 
         Ok(())
+    }
+}
+
+/// Moves a finished file into `target_dir` without overwriting: `name.ext`, `name (1).ext`, …
+fn move_to_free_name(file: &Path, target_dir: &Path) -> std::io::Result<PathBuf> {
+    let name = file
+        .file_name()
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+    let stem = file
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = file
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+
+    let mut counter = 0u32;
+    loop {
+        let candidate = if counter == 0 {
+            target_dir.join(name)
+        } else {
+            numbered(target_dir, &stem, &ext, counter)
+        };
+        // Claim the name first: `rename` would silently replace a file that is already there
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(placeholder) => {
+                drop(placeholder);
+                return match std::fs::rename(file, &candidate) {
+                    Ok(()) => Ok(candidate),
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&candidate);
+                        Err(e)
+                    }
+                };
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => counter += 1,
+            Err(e) => return Err(e),
+        }
     }
 }
 
@@ -348,5 +412,35 @@ mod tests {
         assert!(!MediaResolver::is_youtube_url(
             "https://example.com/video.mp4"
         ));
+    }
+
+    #[test]
+    fn finished_video_never_replaces_a_file_of_the_same_name() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("clip.mp4"), b"mine").unwrap();
+        let staging = MediaResolver::staging_dir(dir.path(), "https://youtu.be/dQw4w9WgXcQ");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("clip.mp4"), b"new video").unwrap();
+
+        let saved = move_to_free_name(&staging.join("clip.mp4"), dir.path()).unwrap();
+
+        assert_eq!(saved, dir.path().join("clip (1).mp4"));
+        assert_eq!(std::fs::read(dir.path().join("clip.mp4")).unwrap(), b"mine");
+        assert_eq!(std::fs::read(saved).unwrap(), b"new video");
+        assert!(!staging.join("clip.mp4").exists());
+    }
+
+    #[test]
+    fn staging_folder_is_stable_per_address() {
+        let dir = Path::new("downloads");
+        let a = MediaResolver::staging_dir(dir, "https://youtu.be/dQw4w9WgXcQ");
+        assert_eq!(
+            a,
+            MediaResolver::staging_dir(dir, " https://youtu.be/dQw4w9WgXcQ ")
+        );
+        assert_ne!(
+            a,
+            MediaResolver::staging_dir(dir, "https://youtu.be/aaaaaaaaaaa")
+        );
     }
 }

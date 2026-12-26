@@ -77,6 +77,12 @@ fn delete_files(target_file_path: &str, url: &str, finished: bool) {
         }
     } else {
         resume::delete_unfinished(target_file_path, url);
+        // A video's partial files all sit in a folder WDM made for this address
+        if MediaResolver::is_youtube_url(url) {
+            if let Some(dir) = Path::new(target_file_path).parent() {
+                let _ = std::fs::remove_dir_all(MediaResolver::staging_dir(dir, url));
+            }
+        }
     }
 }
 
@@ -1017,5 +1023,21 @@ mod tests {
         state.delete_download(&id, true, app.handle()).unwrap();
 
         assert_only_my_file_is_left(&dir);
+    }
+
+    #[test]
+    fn deleting_an_unfinished_video_removes_only_its_own_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = "https://youtu.be/dQw4w9WgXcQ";
+        let target = dir.path().join("clip");
+        std::fs::write(&target, b"mine").unwrap();
+        let staging = MediaResolver::staging_dir(dir.path(), url);
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("clip.mp4.part"), b"partial").unwrap();
+
+        delete_files(&target.to_string_lossy(), url, false);
+
+        assert!(!staging.exists());
+        assert_eq!(std::fs::read(&target).unwrap(), b"mine");
     }
 }

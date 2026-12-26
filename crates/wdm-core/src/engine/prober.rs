@@ -242,7 +242,7 @@ pub async fn probe(
     Ok(metadata)
 }
 
-fn numbered(dir: &Path, stem: &str, ext: &str, counter: u32) -> PathBuf {
+pub(crate) fn numbered(dir: &Path, stem: &str, ext: &str, counter: u32) -> PathBuf {
     dir.join(format!("{stem} ({counter}){ext}"))
 }
 

@@ -2,10 +2,11 @@
 
 ## [Unreleased]
 
-## [2.6.3] - Unreleased
+## [2.6.3] - 2026-12-27
 
 ### Fixed
 - **"Also delete the downloaded file" could delete an older file of the same name.** A row pointed at `folder\name` before the download had reserved a free name such as `name (1).ext`, so removing a running, queued or failed download deleted the file that was already there and left the partial files behind. The row now gets the real path as soon as it is reserved, only a finished download deletes the file at that path, and an unfinished one deletes only partial files that its own checkpoint proves to be its own, once nothing writes to them any more.
+- **A video with the same title as a file already in the folder is saved under a free name** (`name (1).mp4`). `yt-dlp` downloads into a temporary `.wdm-video-…` folder first, so a video row never owns, and can never delete, a file that was there before.
 - YouTube videos download from the window and the browser too, through the bundled `yt-dlp`; before, only `wdm.exe` could. Pausing stops `yt-dlp` and `ffmpeg` with it.
 - The site grabber stops reading a page at 8 MB and after 20 seconds instead of loading all of it first.
 - Exit waits up to 3 seconds for running downloads to save their progress.
