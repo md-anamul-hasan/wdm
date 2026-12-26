@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -6,14 +6,18 @@ use std::time::{Duration, Instant};
 
 use chrono::Local;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio_util::sync::CancellationToken;
 
 use wdm_core::engine::prober::{file_name_from_url, sanitize_file_name};
-use wdm_core::engine::{DownloadEngine, DownloadRecord, DownloadStore, SpeedLimiter};
+use wdm_core::engine::{
+    resume, DownloadEngine, DownloadRecord, DownloadStore, MediaResolver, SpeedLimiter,
+};
 use wdm_core::ipc::ExternalDownloadRequest;
-use wdm_core::models::{AppSettings, DownloadProgress, ScheduleTrigger};
+use wdm_core::models::{
+    AppSettings, DownloadMetadata, DownloadProgress, DownloadStatus, ScheduleTrigger,
+};
 
 pub struct AppState {
     pub settings: Mutex<AppSettings>,
@@ -27,6 +31,124 @@ pub struct AppState {
     /// Failed downloads waiting for an automatic retry: id -> (attempts so far, time of the last failure).
     pub retries: Mutex<HashMap<String, (u32, Instant)>>,
     pub pipe_stop_tx: Mutex<Option<tokio::sync::watch::Sender<bool>>>,
+    file_cleanup: Mutex<FileCleanup>,
+}
+
+/// A paused or deleted download still writes its last checkpoint for a moment. Its files can only be
+/// deleted after that, otherwise they are locked or come back.
+#[derive(Default)]
+struct FileCleanup {
+    running: HashMap<String, u32>,
+    delete_when_stopped: HashSet<String>,
+}
+
+impl FileCleanup {
+    fn started(&mut self, id: &str) {
+        *self.running.entry(id.into()).or_default() += 1;
+    }
+
+    /// True when the files of this download are to be deleted now.
+    fn stopped(&mut self, id: &str) -> bool {
+        if let Some(n) = self.running.get_mut(id) {
+            *n -= 1;
+            if *n > 0 {
+                return false;
+            }
+        }
+        self.running.remove(id);
+        self.delete_when_stopped.remove(id)
+    }
+
+    /// True when nothing writes any more and the caller can delete the files itself.
+    fn request(&mut self, id: &str) -> bool {
+        if self.running.contains_key(id) {
+            self.delete_when_stopped.insert(id.into());
+            return false;
+        }
+        true
+    }
+}
+
+/// Deletes the files of a download the user removed. Only a finished download owns the file at its target path.
+fn delete_files(target_file_path: &str, url: &str, finished: bool) {
+    if finished {
+        if Path::new(target_file_path).is_file() {
+            let _ = std::fs::remove_file(target_file_path);
+        }
+    } else {
+        resume::delete_unfinished(target_file_path, url);
+        // A video's partial files all sit in a folder WDM made for this address
+        if MediaResolver::is_youtube_url(url) {
+            if let Some(dir) = Path::new(target_file_path).parent() {
+                let _ = std::fs::remove_dir_all(MediaResolver::staging_dir(dir, url));
+            }
+        }
+    }
+}
+
+/// Video pages go through the bundled yt-dlp instead of the engine.
+async fn download_media<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+    url: &str,
+    dest_dir: Option<&Path>,
+    ct: &CancellationToken,
+    metadata: Arc<Mutex<Option<DownloadMetadata>>>,
+) -> wdm_core::Result<()> {
+    let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+    let stop = ct.clone();
+    let watcher = tauri::async_runtime::spawn(async move {
+        stop.cancelled().await;
+        let _ = cancel_tx.send(true);
+    });
+    let (h_progress, id_progress) = (app.clone(), id.to_string());
+    let (h_status, id_status) = (app.clone(), id.to_string());
+    let (h_meta, id_meta) = (app.clone(), id.to_string());
+    let ct_meta = ct.clone();
+    let result = MediaResolver::download_video(
+        url,
+        dest_dir,
+        move |prog| {
+            let _ = h_progress.emit(
+                "download-progress",
+                json!({ "id": id_progress, "progress": progress_json(&prog) }),
+            );
+        },
+        move |status| {
+            // The task itself reports how the download ended
+            if status == DownloadStatus::Downloading {
+                emit_status(&h_status, &id_status, status.as_str(), None);
+            }
+        },
+        move |meta| {
+            if !ct_meta.is_cancelled() {
+                adopt_target(&h_meta, &id_meta, &meta);
+            }
+            *lock(&metadata) = Some(meta);
+        },
+        cancel_rx,
+    )
+    .await;
+    watcher.abort();
+    result
+}
+
+/// Gives the row the name and path the download really uses, and tells the window.
+fn adopt_target<R: Runtime>(app: &AppHandle<R>, id: &str, meta: &DownloadMetadata) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    {
+        let mut recs = lock(&state.records);
+        let Some(r) = recs.iter_mut().find(|r| r.id == id) else {
+            return;
+        };
+        r.file_name = meta.file_name.clone();
+        r.target_file_path = meta.target_file_path.clone();
+        r.total_bytes = meta.total_bytes;
+        state.store.save(&recs);
+    }
+    let _ = app.emit("downloads-changed", ());
 }
 
 /// A poisoned lock only means another thread panicked mid-update; the data is still the best we have.
@@ -142,8 +264,10 @@ fn segment_state_name(s: &wdm_core::models::DownloadSegment) -> &'static str {
 
 impl AppState {
     pub fn new() -> Self {
-        let settings = AppSettings::load();
-        let store = DownloadStore::new(None);
+        Self::with(AppSettings::load(), DownloadStore::new(None))
+    }
+
+    fn with(settings: AppSettings, store: DownloadStore) -> Self {
         let mut records = store.load();
         reset_interrupted(&mut records);
         let limit_bps = if settings.is_speed_limiter_enabled {
@@ -164,6 +288,7 @@ impl AppState {
             shutdown_pending: AtomicBool::new(false),
             retries: Mutex::new(HashMap::new()),
             pipe_stop_tx: Mutex::new(None),
+            file_cleanup: Mutex::new(FileCleanup::default()),
         }
     }
 
@@ -198,10 +323,10 @@ impl AppState {
         *lock(&self.settings) = s;
     }
 
-    pub fn add_download(
+    pub fn add_download<R: Runtime>(
         &self,
         request: ExternalDownloadRequest,
-        app_handle: &AppHandle,
+        app_handle: &AppHandle<R>,
     ) -> Result<DownloadRecord, String> {
         let Some(url) = request.urls.first().cloned() else {
             return Err("No URL provided".into());
@@ -263,7 +388,11 @@ impl AppState {
         Ok(record)
     }
 
-    pub fn start_download(&self, id: &str, app_handle: &AppHandle) -> Result<(), String> {
+    pub fn start_download<R: Runtime>(
+        &self,
+        id: &str,
+        app_handle: &AppHandle<R>,
+    ) -> Result<(), String> {
         let record = lock(&self.records).iter().find(|r| r.id == id).cloned();
         let Some(record) = record else {
             return Err(format!("Download '{id}' not found"));
@@ -320,6 +449,14 @@ impl AppState {
             }
         });
 
+        // From here on the row points at the file this download owns, not at an older one of the same name
+        let (h, cb_id, cb_ct) = (app_handle.clone(), id.to_string(), ct.clone());
+        engine.set_on_target(move |meta| {
+            if !cb_ct.is_cancelled() {
+                adopt_target(&h, &cb_id, &meta);
+            }
+        });
+
         let settings = self.get_settings();
         let mut options = record.options.clone().unwrap_or_default();
         if options
@@ -339,10 +476,21 @@ impl AppState {
             .map(Path::to_path_buf);
         let (app, id_task, task_ct) = (app_handle.clone(), id.to_string(), ct.clone());
 
+        lock(&self.file_cleanup).started(id);
         tauri::async_runtime::spawn(async move {
-            let res = engine
-                .start(&url, dest_dir.as_deref(), connections, ct, Some(options))
-                .await;
+            let media_metadata = Arc::new(Mutex::new(None));
+            let is_media = MediaResolver::is_youtube_url(&url);
+            let res = if is_media {
+                let slot = media_metadata.clone();
+                download_media(&app, &id_task, &url, dest_dir.as_deref(), &ct, slot).await
+            } else {
+                engine
+                    .start(&url, dest_dir.as_deref(), connections, ct, Some(options))
+                    .await
+            };
+            let metadata = engine.metadata().or_else(|| lock(&media_metadata).clone());
+            let finished =
+                res.is_ok() && (is_media || engine.status() == DownloadStatus::Completed);
             // Pause and delete cancel the token first: they already own the row and the maps
             let superseded = task_ct.is_cancelled();
 
@@ -356,6 +504,11 @@ impl AppState {
             let Some(state) = app.try_state::<AppState>() else {
                 return;
             };
+            if lock(&state.file_cleanup).stopped(&id_task) {
+                if let Some(meta) = &metadata {
+                    delete_files(&meta.target_file_path, &url, finished);
+                }
+            }
             if !superseded {
                 let mut retries = lock(&state.retries);
                 if retryable {
@@ -373,7 +526,7 @@ impl AppState {
             {
                 let mut recs = lock(&state.records);
                 if let Some(r) = recs.iter_mut().find(|r| r.id == id_task) {
-                    if let Some(meta) = engine.metadata() {
+                    if let Some(meta) = metadata.clone() {
                         r.file_name = meta.file_name;
                         r.target_file_path = meta.target_file_path;
                         r.total_bytes = meta.total_bytes;
@@ -398,7 +551,7 @@ impl AppState {
 
             if status == "Completed" {
                 if state.get_settings().auto_open_file_on_complete {
-                    if let Some(meta) = engine.metadata() {
+                    if let Some(meta) = &metadata {
                         let _ = open::that(&meta.target_file_path);
                     }
                 }
@@ -413,13 +566,17 @@ impl AppState {
     }
 
     /// A start the user asked for: the automatic retry budget begins again.
-    pub fn start_download_by_user(&self, id: &str, app_handle: &AppHandle) -> Result<(), String> {
+    pub fn start_download_by_user<R: Runtime>(
+        &self,
+        id: &str,
+        app_handle: &AppHandle<R>,
+    ) -> Result<(), String> {
         lock(&self.retries).remove(id);
         self.start_download(id, app_handle)
     }
 
     /// Restarts failed downloads that are due, at most `MAX_AUTO_RETRIES` times each.
-    pub fn retry_failed(&self, app_handle: &AppHandle) {
+    pub fn retry_failed<R: Runtime>(&self, app_handle: &AppHandle<R>) {
         let due: Vec<String> = {
             let recs = lock(&self.records);
             lock(&self.retries)
@@ -437,7 +594,11 @@ impl AppState {
         }
     }
 
-    pub fn pause_download(&self, id: &str, app_handle: &AppHandle) -> Result<(), String> {
+    pub fn pause_download<R: Runtime>(
+        &self,
+        id: &str,
+        app_handle: &AppHandle<R>,
+    ) -> Result<(), String> {
         // Cancel the token first so the engine's own last callbacks are ignored
         if let Some(ct) = lock(&self.cancellations).remove(id) {
             ct.cancel();
@@ -460,24 +621,19 @@ impl AppState {
         Ok(())
     }
 
-    pub fn delete_download(
+    pub fn delete_download<R: Runtime>(
         &self,
         id: &str,
         delete_file: bool,
-        app_handle: &AppHandle,
+        app_handle: &AppHandle<R>,
     ) -> Result<(), String> {
         let _ = self.pause_download(id, app_handle);
 
         let mut recs = lock(&self.records);
         if let Some(record) = recs.iter().find(|r| r.id == id).cloned() {
-            if delete_file {
-                let path = &record.target_file_path;
-                for p in [path.clone(), wdm_core::engine::resume::part_path(path)] {
-                    if Path::new(&p).is_file() {
-                        let _ = std::fs::remove_file(&p);
-                    }
-                }
-                wdm_core::engine::resume::delete_checkpoint(path);
+            if delete_file && lock(&self.file_cleanup).request(id) {
+                let finished = record.status == "Completed";
+                delete_files(&record.target_file_path, &record.url, finished);
             }
         }
         recs.retain(|r| r.id != id);
@@ -485,15 +641,23 @@ impl AppState {
         Ok(())
     }
 
-    pub fn pause_all(&self, app_handle: &AppHandle) {
+    pub fn pause_all<R: Runtime>(&self, app_handle: &AppHandle<R>) {
         let active_ids: Vec<String> = lock(&self.active_engines).keys().cloned().collect();
         for id in active_ids {
             let _ = self.pause_download(&id, app_handle);
         }
     }
 
+    /// Waits until stopped downloads have saved their progress, so that leaving the app cuts nothing off.
+    pub fn wait_until_stopped(&self, at_most: Duration) {
+        let start = Instant::now();
+        while !lock(&self.file_cleanup).running.is_empty() && start.elapsed() < at_most {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Queues every unfinished download and starts as many as the concurrency limit allows.
-    pub fn start_all(&self, app_handle: &AppHandle) {
+    pub fn start_all<R: Runtime>(&self, app_handle: &AppHandle<R>) {
         {
             let active: Vec<String> = lock(&self.active_engines).keys().cloned().collect();
             let mut recs = lock(&self.records);
@@ -509,7 +673,7 @@ impl AppState {
         self.process_queue(app_handle);
     }
 
-    pub fn process_queue(&self, app_handle: &AppHandle) {
+    pub fn process_queue<R: Runtime>(&self, app_handle: &AppHandle<R>) {
         let max_concurrent = self.get_settings().max_concurrent_downloads.max(1) as usize;
         let active_count = lock(&self.active_engines).len();
         if active_count >= max_concurrent {
@@ -531,7 +695,7 @@ impl AppState {
 
     /// With "shut down when finished" set, powers off once nothing is left to run. Windows shows its own
     /// 60 second countdown; the dialog lets the user abort it.
-    fn shutdown_if_finished(&self, app_handle: &AppHandle) {
+    fn shutdown_if_finished<R: Runtime>(&self, app_handle: &AppHandle<R>) {
         if !self.get_settings().scheduler_shutdown_on_complete {
             return;
         }
@@ -575,11 +739,11 @@ impl AppState {
         }
     }
 
-    pub fn check_scheduler(
+    pub fn check_scheduler<R: Runtime>(
         &self,
         previous_time: chrono::DateTime<Local>,
         now: chrono::DateTime<Local>,
-        app_handle: &AppHandle,
+        app_handle: &AppHandle<R>,
     ) {
         let settings = self.get_settings();
         if !settings.scheduler_enabled {
@@ -598,7 +762,7 @@ impl AppState {
     }
 }
 
-fn emit_status(app: &AppHandle, id: &str, status: &str, message: Option<&str>) {
+fn emit_status<R: Runtime>(app: &AppHandle<R>, id: &str, status: &str, message: Option<&str>) {
     let _ = app.emit(
         "download-status",
         json!({ "id": id, "status": status, "message": message }),
@@ -608,7 +772,7 @@ fn emit_status(app: &AppHandle, id: &str, status: &str, message: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wdm_core::models::{DownloadSegment, DownloadStatus, SegmentState};
+    use wdm_core::models::{DownloadSegment, SegmentState};
 
     fn rec(url: &str, status: &str) -> DownloadRecord {
         DownloadRecord {
@@ -715,5 +879,165 @@ mod tests {
         assert_eq!(s["TotalBytes"], 100);
         assert_eq!(s["SpeedBytesPerSecond"], 2048.0);
         assert_eq!(s["SegmentId"], 3);
+    }
+
+    // ---- deleting a download together with its file ----
+
+    use std::io::{Read, Write};
+
+    /// Answers every request with `status` and then a body that never ends, so a download keeps running.
+    fn serve(status: &'static str) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/report.bin", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut client in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut request = [0u8; 4096];
+                    let _ = client.read(&mut request);
+                    let _ = write!(
+                        client,
+                        "HTTP/1.1 {status}\r\nContent-Length: 1000000\r\n\r\n"
+                    );
+                    while status.starts_with("200") && client.write_all(&[7u8; 100]).is_ok() {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                });
+            }
+        });
+        address
+    }
+
+    /// A folder that already holds the user's own `report.bin`, and an app whose downloads go there.
+    fn app_with_existing_file() -> (tempfile::TempDir, tauri::App<tauri::test::MockRuntime>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("dl")).unwrap();
+        std::fs::write(dir.path().join("dl").join("report.bin"), "mine").unwrap();
+        let settings = AppSettings {
+            default_download_directory: dir.path().join("dl").to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let store = DownloadStore::new(Some(dir.path().join("downloads.json")));
+        let app = tauri::test::mock_app();
+        app.manage(AppState::with(settings, store));
+        (dir, app)
+    }
+
+    fn files(dir: &tempfile::TempDir) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(dir.path().join("dl"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "timed out: {what}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn add(app: &tauri::App<tauri::test::MockRuntime>, url: String, queue_only: bool) -> String {
+        let request = ExternalDownloadRequest {
+            urls: vec![url],
+            queue_only,
+            ..Default::default()
+        };
+        app.state::<AppState>()
+            .add_download(request, app.handle())
+            .unwrap()
+            .id
+    }
+
+    fn assert_only_my_file_is_left(dir: &tempfile::TempDir) {
+        wait_for("partial files are gone", || files(dir) == ["report.bin"]);
+        std::thread::sleep(Duration::from_millis(300)); // nothing may come back either
+        assert_eq!(files(dir), ["report.bin"]);
+        let mine = std::fs::read_to_string(dir.path().join("dl").join("report.bin")).unwrap();
+        assert_eq!(mine, "mine");
+    }
+
+    #[test]
+    fn deleting_a_running_download_keeps_an_older_file_of_the_same_name() {
+        let (dir, app) = app_with_existing_file();
+        let id = add(&app, serve("200 OK"), false);
+        wait_for("the download runs", || {
+            files(&dir).contains(&"report (1).bin.wdm-state".into())
+        });
+
+        let state = app.state::<AppState>();
+        state.delete_download(&id, true, app.handle()).unwrap();
+
+        assert_only_my_file_is_left(&dir);
+        assert!(state.get_downloads().is_empty());
+    }
+
+    #[test]
+    fn deleting_a_paused_download_removes_only_its_partial_files() {
+        let (dir, app) = app_with_existing_file();
+        let id = add(&app, serve("200 OK"), false);
+        wait_for("the download runs", || {
+            files(&dir).contains(&"report (1).bin.wdm-state".into())
+        });
+        let state = app.state::<AppState>();
+        state.pause_download(&id, app.handle()).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+
+        state.delete_download(&id, true, app.handle()).unwrap();
+
+        assert_only_my_file_is_left(&dir);
+    }
+
+    #[test]
+    fn deleting_a_queued_or_failed_download_keeps_an_older_file_of_the_same_name() {
+        let (dir, app) = app_with_existing_file();
+        let state = app.state::<AppState>();
+        let queued = add(&app, serve("200 OK"), true);
+        state.delete_download(&queued, true, app.handle()).unwrap();
+        assert_only_my_file_is_left(&dir);
+
+        let failed = add(&app, serve("404 Not Found"), false);
+        wait_for("the download fails", || {
+            state.get_downloads().iter().any(|r| r.status == "Error")
+        });
+        state.delete_download(&failed, true, app.handle()).unwrap();
+        assert_only_my_file_is_left(&dir);
+    }
+
+    #[test]
+    fn deleting_a_finished_download_removes_its_file() {
+        let (dir, app) = app_with_existing_file();
+        let own = dir.path().join("dl").join("report (1).bin");
+        std::fs::write(&own, "downloaded").unwrap();
+        let state = app.state::<AppState>();
+        let mut record = rec("https://e.com/report.bin", "Completed");
+        record.target_file_path = own.to_string_lossy().into_owned();
+        let id = record.id.clone();
+        lock(&state.records).push(record);
+
+        state.delete_download(&id, true, app.handle()).unwrap();
+
+        assert_only_my_file_is_left(&dir);
+    }
+
+    #[test]
+    fn deleting_an_unfinished_video_removes_only_its_own_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = "https://youtu.be/dQw4w9WgXcQ";
+        let target = dir.path().join("clip");
+        std::fs::write(&target, b"mine").unwrap();
+        let staging = MediaResolver::staging_dir(dir.path(), url);
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("clip.mp4.part"), b"partial").unwrap();
+
+        delete_files(&target.to_string_lossy(), url, false);
+
+        assert!(!staging.exists());
+        assert_eq!(std::fs::read(&target).unwrap(), b"mine");
     }
 }

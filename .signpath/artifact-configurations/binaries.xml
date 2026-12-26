@@ -3,8 +3,9 @@
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
     <pe-file-set>
-      <include path="Wdm*.exe" />
-      <include path="Wdm*.dll" />
+      <include path="wdm-desktop.exe" />
+      <include path="wdm.exe" />
+      <include path="wdm-nativehost.exe" />
       <authenticode-sign />
     </pe-file-set>
   </zip-file>

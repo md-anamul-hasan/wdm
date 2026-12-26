@@ -69,6 +69,10 @@ pub async fn load_checkpoint(target_file_path: &str) -> Option<DownloadMetadata>
     let json = tokio::fs::read_to_string(checkpoint_path(target_file_path))
         .await
         .ok()?;
+    parse_checkpoint(&json)
+}
+
+fn parse_checkpoint(json: &str) -> Option<DownloadMetadata> {
     serde_json::from_str(json.trim_start_matches('\u{feff}')).ok()
 }
 
@@ -76,6 +80,20 @@ pub fn delete_checkpoint(target_file_path: &str) {
     let path = checkpoint_path(target_file_path);
     if Path::new(&path).exists() {
         let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Deletes what an unfinished download of `url` left on disk. The checkpoint is the proof that the partial
+/// data belongs to it; without one nothing is touched. The file at `target_file_path` itself is never deleted:
+/// an unfinished download does not own it, so it is somebody else's.
+pub fn delete_unfinished(target_file_path: &str, url: &str) {
+    let ours = std::fs::read_to_string(checkpoint_path(target_file_path))
+        .ok()
+        .and_then(|json| parse_checkpoint(&json))
+        .is_some_and(|m| m.url == url);
+    if ours {
+        let _ = std::fs::remove_file(part_path(target_file_path));
+        delete_checkpoint(target_file_path);
     }
 }
 
@@ -130,6 +148,27 @@ mod tests {
         assert!(load_checkpoint(&m.target_file_path).await.is_none());
         // no temp files left behind
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn delete_unfinished_touches_only_its_own_partial_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = sample(dir.path());
+        let (target, part) = (&m.target_file_path, part_path(&m.target_file_path));
+        std::fs::write(target, "somebody else's").unwrap();
+        std::fs::write(&part, "partial").unwrap();
+
+        delete_unfinished(target, &m.url); // no checkpoint: not provably ours
+        assert!(Path::new(&part).exists());
+
+        save_checkpoint(&m, None).await.unwrap();
+        delete_unfinished(target, "http://x/other.bin");
+        assert!(Path::new(&part).exists());
+
+        delete_unfinished(target, &m.url);
+        assert!(!Path::new(&part).exists());
+        assert!(!checkpoint_path(target).exists());
+        assert_eq!(std::fs::read_to_string(target).unwrap(), "somebody else's");
     }
 
     #[tokio::test]

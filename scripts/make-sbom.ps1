@@ -12,7 +12,7 @@ try {
     if ($LASTEXITCODE) { throw 'cargo cyclonedx failed' }
     Get-ChildItem crates -Recurse -Filter '*.cdx.json' | Move-Item -Destination $out -Force
     Push-Location src-ui
-    try { npx --yes '@cyclonedx/cyclonedx-npm' --omit dev --output-format JSON --spec-version 1.5 --output-file (Join-Path $out 'wdm-ui.cdx.json'); if ($LASTEXITCODE) { throw 'cyclonedx-npm failed' } } finally { Pop-Location }
+    try { npx --yes '@cyclonedx/cyclonedx-npm@7.0.1' --omit dev --output-format JSON --spec-version 1.5 --output-file (Join-Path $out 'wdm-ui.cdx.json'); if ($LASTEXITCODE) { throw 'cyclonedx-npm failed' } } finally { Pop-Location }
 
     $lock = Get-Content scripts\tools.lock.json -Raw | ConvertFrom-Json
     $ff = $lock.ffmpeg

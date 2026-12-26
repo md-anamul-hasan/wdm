@@ -104,13 +104,15 @@ impl SiteGrabberService {
             return Ok(results);
         }
 
-        let bytes = response.bytes().await.map_err(Error::from)?;
-        let slice = if bytes.len() > MAX_PAGE_BYTES {
-            &bytes[..MAX_PAGE_BYTES]
-        } else {
-            &bytes[..]
-        };
-        let html = String::from_utf8_lossy(slice);
+        let bytes = tokio::time::timeout(REQUEST_TIMEOUT, read_page(response))
+            .await
+            .map_err(|_| {
+                Error::Http(format!(
+                    "The page did not load within {} seconds",
+                    REQUEST_TIMEOUT.as_secs()
+                ))
+            })??;
+        let html = String::from_utf8_lossy(&bytes);
 
         let pattern = media_pattern();
         let mut seen_urls = HashSet::new();
@@ -183,6 +185,19 @@ impl SiteGrabberService {
             extension.to_ascii_lowercase(),
         )
     }
+}
+
+/// Reads a page up to `MAX_PAGE_BYTES`; the rest is never fetched.
+async fn read_page(mut response: reqwest::Response) -> Result<Vec<u8>> {
+    let mut page = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(Error::from)? {
+        let room = MAX_PAGE_BYTES - page.len();
+        page.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if page.len() == MAX_PAGE_BYTES {
+            break;
+        }
+    }
+    Ok(page)
 }
 
 #[cfg(test)]

@@ -103,7 +103,6 @@ fn main() {
     let app_state = AppState::new();
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
         .setup(|app| {
@@ -213,6 +212,7 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             "exit" => {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.pause_all(app);
+                    state.wait_until_stopped(Duration::from_secs(3));
                 }
                 app.exit(0);
             }
