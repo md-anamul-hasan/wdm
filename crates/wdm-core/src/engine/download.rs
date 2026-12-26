@@ -665,7 +665,7 @@ impl DownloadEngine {
         } else {
             0
         };
-        let eta = (speed > 0.0 && remaining > 0).then(|| remaining as f64 / speed);
+        let eta = (speed > 0.0 && remaining > 0).then_some(remaining as f64 / speed);
 
         let progress = DownloadProgress {
             total_bytes: total,
