@@ -1,18 +1,28 @@
 # Weekly dependency PRs. Each PR runs .github/workflows/ci.yml (build + all tests) before it can be merged.
 version: 2
 updates:
-  # NuGet packages of every project (src/*, tests/*)
-  - package-ecosystem: "nuget"
-    directories:
-      - "/src/*"
-      - "/tests/*"
+  # Rust workspace
+  - package-ecosystem: "cargo"
+    directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
     labels: ["dependencies"]
     groups:
-      nuget-minor-patch:
+      cargo-minor-patch:
+        update-types: ["minor", "patch"]
+
+  # React window
+  - package-ecosystem: "npm"
+    directory: "/src-ui"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels: ["dependencies"]
+    groups:
+      npm-minor-patch:
         update-types: ["minor", "patch"]
 
   # GitHub Actions are pinned to commit SHAs (with the tag in a comment); Dependabot bumps both together
